@@ -60,6 +60,24 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'pollution_source'"
+              class="link"
+              type="button"
+              :data-testid="`open-evidence-${row.id}`"
+              @click="openEvidence(row)"
+            >
+              证据卡核对
+            </button>
+            <button
+              v-if="meta.key === 'sediment_analysis'"
+              class="link"
+              type="button"
+              :data-testid="`open-sediment-${row.id}`"
+              @click="openSediment(row)"
+            >
+              样点详情/更正
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -86,6 +104,20 @@
       </form>
     </div>
 
+    <EvidencePanel
+      v-if="evidenceCaseId !== null"
+      :case-id="evidenceCaseId"
+      @close="evidenceCaseId = null"
+      @changed="reload"
+    />
+
+    <SedimentDetail
+      v-if="sedimentRow"
+      :row="sedimentRow"
+      @close="sedimentRow = null"
+      @changed="handleSedimentChanged"
+    />
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -100,10 +132,13 @@ import {
   createEntry,
   downloadEntries,
   listEntries,
+  loadEntry,
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import EvidencePanel from '@/views/EvidencePanel.vue'
+import SedimentDetail from '@/views/SedimentDetail.vue'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,14 +150,22 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const evidenceCaseId = ref<number | null>(null)
+const sedimentRow = ref<EntryRow | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
   {
     label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
+    value: rows.value.filter((row) => row.status === terminalStatus.value).length,
   },
 ])
+// 沉积物模块末位状态是「复核拒绝」，统计卡仍以业务终态「已复核」为准。
+const terminalStatus = computed(() => {
+  if (meta.statuses.includes('已确认')) return '已确认'
+  if (meta.key === 'sediment_analysis') return '已复核'
+  return meta.statuses[meta.statuses.length - 1]
+})
 const statusSummary = computed(() =>
   meta.statuses.map((status) => ({
     status,
@@ -174,6 +217,30 @@ async function runAction(action: string, row: EntryRow) {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
+}
+
+function openEvidence(row: EntryRow) {
+  evidenceCaseId.value = Number(row.id)
+}
+
+async function openSediment(row: EntryRow) {
+  errorMessage.value = ''
+  try {
+    sedimentRow.value = await loadEntry(meta.key, Number(row.id))
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '样点详情读取失败'
+  }
+}
+
+async function handleSedimentChanged() {
+  if (sedimentRow.value) {
+    try {
+      sedimentRow.value = await loadEntry(meta.key, Number(sedimentRow.value.id))
+    } catch {
+      // 详情刷新失败时保留弹窗，列表仍会同步最新数据。
+    }
+  }
+  await reload()
 }
 
 let requestNumber = 0

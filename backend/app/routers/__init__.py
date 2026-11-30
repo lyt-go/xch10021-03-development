@@ -1,6 +1,7 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
+"""业务路由汇总：通用模块共用资源路由，污染源取证走专用领域路由。"""
 from __future__ import annotations
 
-from app.routers import resource
+from app.routers import investigation, resource
 
-ROUTERS = [resource]
+# resource 含通配 /api/{module}，专用取证路由先注册以优先精确匹配。
+ROUTERS = [investigation, resource]
